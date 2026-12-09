@@ -158,6 +158,7 @@ export function loadConfig(env = process.env) {
     enabled: !/^(0|false|off|no)$/i.test(String(env.ADMIN_AGGREGATE_ENABLED ?? "")),
     intervalSeconds: int(env, "ADMIN_AGGREGATE_REFRESH_SECONDS", 300, 30, 3600, errors),
     truckTimeoutMs: int(env, "ADMIN_AGGREGATE_TRUCK_TIMEOUT_MS", 40000, 1000, 120000, errors),
+    pauseMs: int(env, "ADMIN_AGGREGATE_PAUSE_MS", 0, 0, 30000, errors),
   };
   const port = int(env, "PORT", 3000, 1, 65535, errors);
 

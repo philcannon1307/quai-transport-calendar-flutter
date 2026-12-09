@@ -45,6 +45,8 @@ export function createAdminAggregate({
   const cfg = config.adminAggregate ?? {};
   const intervalMs = (cfg.intervalSeconds ?? 300) * 1000;
   const truckTimeoutMs = cfg.truckTimeoutMs ?? 40_000;
+  // Pause between two accounts so the shared job service always has idle gaps for user requests (Hub / app sign-ins).
+  const pauseMs = cfg.pauseMs ?? 0;
   const enabled = cfg.enabled !== false;
   const base = config.jobServiceUrl;
   const { credentials } = config;
@@ -156,6 +158,7 @@ export function createAdminAggregate({
     let streak = 0;
     for (const a of accounts) {
       if (stopped) break;
+      if (pauseMs > 0 && (ok + failed) > 0) await sleepImpl(pauseMs);
       if (await refreshTruck(a)) { ok += 1; streak = 0; } else {
         failed += 1; streak += 1;
         // Backoff: a service that keeps failing is given room to recover instead of being hammered.
