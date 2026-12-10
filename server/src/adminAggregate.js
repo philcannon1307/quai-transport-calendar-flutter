@@ -47,6 +47,9 @@ export function createAdminAggregate({
   const truckTimeoutMs = cfg.truckTimeoutMs ?? 40_000;
   // Pause between two accounts so the shared job service always has idle gaps for user requests (Hub / app sign-ins).
   const pauseMs = cfg.pauseMs ?? 0;
+  // 'ondemand': no background timer; a cycle starts only when an admin reads a snapshot older than the interval (stale-while-revalidate).
+  // Removes the idle-time load on the job service entirely; 'interval' (default) keeps the old behaviour.
+  const onDemand = cfg.mode === "ondemand";
   const enabled = cfg.enabled !== false;
   const base = config.jobServiceUrl;
   const { credentials } = config;
@@ -219,6 +222,7 @@ export function createAdminAggregate({
   async function start({ firstDelayMs = 3000 } = {}) {
     if (!enabled || timer || stopped) return;
     await restore();
+    if (onDemand) return;
     const loop = async (delay, reason) => {
       timer = setTimeout(async () => {
         if (stopped) return;
@@ -298,6 +302,11 @@ export function createAdminAggregate({
       return { status: 202, body: { started: true, refreshing: true } };
     }
     if (req.method !== "GET") return { status: 405, body: { error: "method_not_allowed" }, headers: { Allow: "GET, OPTIONS" } };
+    if (onDemand && !running) {
+      const times = accounts.map((a) => state.get(a.username).lastRefreshedAt).filter((t) => t != null);
+      const newest = times.length ? Math.max(...times) : 0;
+      if (now() - newest >= intervalMs) refreshNow("on_view");
+    }
     return { status: 200, body: snapshot() };
   }
 

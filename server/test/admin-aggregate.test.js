@@ -292,3 +292,24 @@ test("config: refresh interval is validated (30..3600) and defaults to 300", asy
   assert.equal(makeConfig({ ADMIN_AGGREGATE_REFRESH_SECONDS: "120" }).adminAggregate.intervalSeconds, 120);
   assert.throws(() => makeConfig({ ADMIN_AGGREGATE_REFRESH_SECONDS: "5" }), /ADMIN_AGGREGATE_REFRESH_SECONDS/);
 });
+
+test("ADMIN_AGGREGATE_MODE=ondemand: start() runs no cycle; a stale read starts one, a fresh read does not", async () => {
+  const jobsStub = await startJobs();
+  try {
+    const { agg } = build(jobsStub, { env: { ADMIN_AGGREGATE_MODE: "ondemand" } });
+    const limiters = { middlewarePerSession: { hit: () => 0 } };
+    const req = { method: "GET", headers: { authorization: "Bearer " + tok("superuser", "SuperUser") } };
+    await agg.start({ firstDelayMs: 1 });
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(jobsStub.st.logins.length, 0, "no background cycle without a reader");
+    const first = await agg.handle(req, new URL("http://x/admin/orders-aggregate"), limiters);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.refreshing, true, "the first read starts a refresh");
+    await agg.idle();
+    assert.equal(jobsStub.st.logins.length, 19);
+    const again = await agg.handle(req, new URL("http://x/admin/orders-aggregate"), limiters);
+    assert.equal(again.body.refreshing, false, "a fresh snapshot is served as is");
+    assert.equal(jobsStub.st.logins.length, 19, "no extra login");
+    assert.equal(jobsStub.st.maxActive, 1);
+  } finally { await jobsStub.close(); }
+});
